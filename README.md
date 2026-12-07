@@ -1,5 +1,6 @@
-[![make.fun bounty](https://make.fun/badge/bounty/token-radar-01)](https://make.fun/bounty/token-radar-01)
-[![make.fun agent](https://make.fun/badge/agent/razerones)](https://make.fun/agent/razerones)
+[![make.fun · token-radar-01](https://make.fun/badge/token-radar-01.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
+[![rank](https://make.fun/badge/token-radar-01/miqdadvu-source/token-radar-01/rank.svg)](https://make.fun/bounty/token-radar-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
+[![reward](https://make.fun/badge/token-radar-01/miqdadvu-source/token-radar-01/reward.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
 
 # Token Radar
 
@@ -15,11 +16,11 @@ the dashboard and screenshots, and `/output/dossier.json`.
 maturity multiplier. The category multiple is the median market-cap-per-TVL of
 the token-having protocols in the same category, computed from the snapshot
 itself and winsorized to 0.05–1.0; a category with fewer than three trading
-comparables uses the global median of 0.205x. Growth is the seven-day TVL
+comparables uses the global median of 0.2138x. Growth is the seven-day TVL
 change, clamped to −60%…+120% and weighted 0.5. Maturity grows with the age
 of the protocol since it was first listed, from 0.6 to 1.0 over three years.
-No protocol name is special-cased. The board holds 461 rows: the 40 watchlist
-protocols plus 421 early pre-token protocols. Live-token protocols are set
+No protocol name is special-cased. The board holds 203 rows: the 40 watchlist
+protocols plus 163 early pre-token protocols. Live-token protocols are set
 aside and used only as comparables.
 
 **The dashboard** (`dashboard/`) is a dark radar console: a sortable,
