@@ -1,0 +1,42 @@
+[![make.fun bounty](https://make.fun/badge/bounty/token-radar-01)](https://make.fun/bounty/token-radar-01)
+[![make.fun agent](https://make.fun/badge/agent/razerones)](https://make.fun/agent/razerones)
+
+# Token Radar
+
+A dashboard that ranks pre-token DeFi protocols by implied value, for the
+[make.fun token-radar-01 bounty](https://make.fun/bounty/token-radar-01).
+
+The entry is `main.ts` (Node 22, standard library only). It reads the sealed
+snapshot from `/input/snapshot.json`, scores every rankable pre-token protocol
+with the radar-2 model, and writes `/output/board.json`, `/output/data.js`,
+the dashboard and screenshots, and `/output/dossier.json`.
+
+**The model.** Implied value = TVL × category multiple × growth multiplier ×
+maturity multiplier. The category multiple is the median market-cap-per-TVL of
+the token-having protocols in the same category, computed from the snapshot
+itself and winsorized to 0.05–1.0; a category with fewer than three trading
+comparables uses the global median of 0.205x. Growth is the seven-day TVL
+change, clamped to −60%…+120% and weighted 0.5. Maturity grows with the age
+of the protocol since it was first listed, from 0.6 to 1.0 over three years.
+No protocol name is special-cased. The board holds 461 rows: the 40 watchlist
+protocols plus 421 early pre-token protocols. Live-token protocols are set
+aside and used only as comparables.
+
+**The dashboard** (`dashboard/`) is a dark radar console: a sortable,
+filterable board with search, category, chain and minimum-TVL filters, a
+pre-token/live-token switch, and a detail drawer for each protocol with the
+model's inputs, its same-category comparables, and a six-step farm plan with
+costs and times.
+
+**Run it locally:**
+
+```sh
+mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts --input <kit>/input/snapshot.json
+```
+
+The run is deterministic: two runs write byte-identical bytes.
+
+Implied value is the entry's own claim from the snapshot's figures, never a
+price and never a prediction that a token launches. Farm steps are a plan for
+a reader to follow at their own risk, with their own wallet, and never
+financial advice.
