@@ -34,12 +34,37 @@
   // The model in one function: the page recomputes a row from the snapshot figures
   // and the multiples table, and checks the number board.json carries, so the page's
   // code and the board's data are visibly the same arithmetic.
-  function multipleOf(row) {
+  function multipleEntry(row) {
     var found = null;
     for (var i = 0; i < DATA.multiples.length; i++) {
       if (DATA.multiples[i].category === (row.category || 'Other')) { found = DATA.multiples[i]; break; }
     }
+    return found;
+  }
+  function multipleOf(row) {
+    var found = multipleEntry(row);
     return found ? found.multiple : DATA.global_multiple;
+  }
+  function basisLabel(row) {
+    var entry = multipleEntry(row);
+    if (!entry) return { text: 'global median', cls: 'basis' };
+    if (entry.basis === 'category') return { text: entry.comparables + (entry.comparables === 1 ? ' comp' : ' comps'), cls: 'basis' };
+    if (entry.basis === 'blended') return { text: entry.comparables + (entry.comparables === 1 ? ' comp' : ' comps') + ' · blended', cls: 'basis blended' };
+    return { text: 'global median', cls: 'basis' };
+  }
+  /** One line explaining where a row's multiple comes from, for the detail drawer. */
+  function multipleNote(row) {
+    var m = DATA.model;
+    var entry = multipleEntry(row);
+    if (!entry) return 'No protocol in this category trades yet, so the multiple is the global median of ' + DATA.global_multiple.toFixed(2) + 'x.';
+    if (entry.basis === 'category') return 'The multiple is the median of these ' + entry.comparables + ' trading comparables, each ratio winsorized to ' + m.ratio_floor + '–' + m.ratio_cap + 'x.';
+    var comps = DATA.comparables ? (DATA.comparables[row.slug] || []) : [];
+    if (comps.length === 0) return 'Thin evidence — only ' + entry.comparables + (entry.comparables === 1 ? ' comparable' : ' comparables') + ' in this category. Their median is blended with the global median ' + DATA.global_multiple.toFixed(2) + 'x (prior weight ' + m.prior_weight + '), giving ' + fmtMult(entry.multiple) + '.';
+    var wins = comps.map(function (c) { return Math.min(m.ratio_cap, Math.max(m.ratio_floor, c.mcap_tvl)); }).sort(function (a, b) { return a - b; });
+    var med = wins.length % 2 === 1 ? wins[Math.floor(wins.length / 2)] : (wins[wins.length / 2 - 1] + wins[wins.length / 2]) / 2;
+    var raw = comps.map(function (c) { return c.mcap_tvl.toFixed(2); }).join(', ');
+    var extreme = comps.some(function (c) { return c.mcap_tvl < m.ratio_floor || c.mcap_tvl > m.ratio_cap; });
+    return 'Thin evidence — only ' + wins.length + (wins.length === 1 ? ' comparable' : ' comparables') + '. Their median (' + med.toFixed(2) + 'x' + (extreme ? ', winsorized from ' + raw : '') + ') is blended with the global median ' + DATA.global_multiple.toFixed(2) + 'x (prior weight ' + m.prior_weight + '), giving ' + fmtMult(entry.multiple) + '.';
   }
   function impliedOf(row) {
     var m = DATA.model;
@@ -206,6 +231,7 @@
     list.forEach(function (r) {
       var growth = r.change_7d === null ? 'n/a' : fmtPct(r.change_7d);
       var growthClass = r.change_7d === null ? '' : r.change_7d >= 0 ? 'pos' : 'neg';
+      var basis = basisLabel(r);
       var tr = el('tr', {
         'data-selected': state.selected === r.slug ? 'true' : 'false',
         tabindex: '0',
@@ -220,7 +246,10 @@
         el('td', { class: 'num', text: fmtUsd(r.tvl_usd) }),
         el('td', { class: 'num ' + growthClass, text: growth }),
         el('td', { class: 'num', text: fmtAge(r.age_days) }),
-        el('td', { class: 'num', text: fmtMult(r.category_multiple) }),
+        el('td', null, el('div', { class: 'mult' },
+          el('span', { class: 'num', text: fmtMult(r.category_multiple) }),
+          el('span', { class: basis.cls, text: basis.text })
+        )),
         el('td', null, el('div', { class: 'implied' },
           el('div', { class: 'bar', 'aria-hidden': 'true' }, el('i', { style: 'width:' + Math.max(3, Math.round((r.implied_value_usd / max) * 100)) + '%' })),
           el('span', { class: 'num', text: fmtUsd(r.implied_value_usd) })
@@ -279,7 +308,8 @@
       return el('tr', null,
         el('td', { text: x.category }),
         el('td', { class: 'num', text: fmtMult(x.multiple) }),
-        el('td', { class: 'num', text: String(x.comparables) })
+        el('td', { class: 'num', text: String(x.comparables) }),
+        el('td', { text: x.basis === 'category' ? 'own median' : x.basis === 'blended' ? 'blended' : 'global median' })
       );
     });
     return el('section', { class: 'panel model' },
@@ -288,10 +318,10 @@
       el('div', { class: 'formula' },
         'implied = round( tvl_usd x multiple(category) x (1 + clamp(change_7d, ' + m.growth_floor + ', ' + m.growth_cap + ') / 100 x ' + m.growth_weight + ') x (' + m.maturity_floor + ' + min(age_days, ' + m.maturity_days + ') / ' + m.maturity_days + ' x ' + m.maturity_range + ') )'
       ),
-      el('p', { class: 'sub', text: 'The multiple is the median market-cap-per-TVL of the protocols in the same category whose token already trades, computed from this snapshot and winsorized to ' + m.multiple_floor + '–' + m.multiple_cap + '; a category with fewer than ' + m.min_comparables + ' trading comparables uses the global median of ' + DATA.global_multiple.toFixed(2) + 'x. TVL and seven-day growth come from the snapshot. Age is the time since the protocol was first listed, the best record of how long it has run with no token; an unlisted age uses ' + m.unknown_age_days + ' days.' }),
+      el('p', { class: 'sub', text: 'The multiple is the median market-cap-per-TVL of the protocols in the same category whose token already trades, computed from this snapshot. Each ratio is winsorized to ' + m.ratio_floor + '–' + m.ratio_cap + 'x first, so one outlier cannot set a price, and the multiple itself is winsorized to ' + m.multiple_floor + '–' + m.multiple_cap + '. A category with at least ' + m.min_comparables + ' trading comparables takes its own median; a thinner one blends its median with the global median of ' + DATA.global_multiple.toFixed(2) + 'x, (n x median + ' + m.prior_weight + ' x global) / (n + ' + m.prior_weight + '), so thin evidence moves the price only part of the way; a category with no trading comparables uses the global median. TVL and seven-day growth come from the snapshot. Age is the time since the protocol was first listed, the best record of how long it has run with no token; an unlisted age uses ' + m.unknown_age_days + ' days.' }),
       el('table', { class: 'mult-table' },
         el('caption', { class: 'sub', text: 'Category multiples, from this snapshot' }),
-        el('thead', null, el('tr', null, el('th', { scope: 'col', text: 'Category' }), el('th', { scope: 'col', text: 'Multiple' }), el('th', { scope: 'col', text: 'Comparables' }))),
+        el('thead', null, el('tr', null, el('th', { scope: 'col', text: 'Category' }), el('th', { scope: 'col', text: 'Multiple' }), el('th', { scope: 'col', text: 'Comparables' }), el('th', { scope: 'col', text: 'Basis' }))),
         el('tbody', null, multRows)
       )
     );
@@ -336,10 +366,15 @@
     if (comps.length > 0) {
       dialog.appendChild(el('section', { class: 'detail-section' },
         el('h3', { text: 'Where the multiple comes from' }),
-        el('p', { class: 'sub', text: 'Trading protocols in the same category, with their own market-cap-per-TVL. The multiple is their median.' }),
+        el('p', { class: 'sub', text: multipleNote(row) }),
         el('div', { class: 'equation' }, comps.map(function (c) {
           return el('div', null, el('span', { text: c.name }), el('b', { class: 'num', text: fmtMult(c.mcap_tvl) }));
         }))
+      ));
+    } else {
+      dialog.appendChild(el('section', { class: 'detail-section' },
+        el('h3', { text: 'Where the multiple comes from' }),
+        el('p', { class: 'sub', text: multipleNote(row) })
       ));
     }
     dialog.appendChild(el('section', { class: 'detail-section' },

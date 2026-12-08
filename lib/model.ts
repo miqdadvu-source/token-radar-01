@@ -1,4 +1,4 @@
-// Token Radar model "radar-2": one sealed snapshot in, one ranked board out.
+// Token Radar model "radar-3": one sealed snapshot in, one ranked board out.
 //
 // The board ranks every pre-token protocol the radar may rank, strongest implied
 // value first. The watchlist is the floor (all 40 of its slugs are always on the
@@ -6,10 +6,18 @@
 //
 // Implied value follows only from the snapshot's own figures:
 //
-//   multiple  = median mcap/TVL of the token-having protocols in the same
-//               category (computed from this snapshot, winsorized to [0.05, 1.0],
-//               rounded to four decimals so the dashboard's recompute agrees);
-//               the global median when the category has fewer than 3 of them
+//   ratio     = mcap_usd / tvl_usd of a trading protocol, winsorized to
+//               [0.01, 2.00]: a market cap above twice the TVL (or below one
+//               percent of it) is not a price for TVL, it is a different
+//               business or a data quirk, so one outlier cannot set a price
+//   multiple  = the median of the category's winsorized ratios, when the
+//               category has at least 3 trading comparables ("category");
+//               with 1 or 2 comparables, the median is blended with the
+//               global median, (n * median + 3 * global) / (n + 3), so a thin
+//               category is pulled toward the market instead of taking the
+//               flat global fallback ("blended"); with none, the global
+//               median ("global"). The multiple is winsorized to [0.05, 1.0]
+//               and rounded to four decimals so the dashboard's recompute agrees
 //   growth    = clamp(change_7d, -60, 120) per cent
 //   growthMul = 1 + (growth / 100) * 0.5
 //   maturity  = 0.6 + min(age_days, 1095) / 1095 * 0.4   (age unknown: 365 days)
@@ -17,7 +25,12 @@
 //
 // A token's market cap per dollar of TVL is the market's own price for a
 // protocol's record, so the multiple is a comparable, not a guess: the same
-// function scores every protocol and no name is ever special-cased.
+// function scores every protocol and no name is ever special-cased. Radar-3
+// changes only the multiple: radar-2 gave every thin category the flat global
+// median, so the top of the board — whose biggest protocols sit in categories
+// with one or two trading peers — was priced by TVL, age and growth alone.
+// Radar-3 prices them from their own comparables, discounted for how thin
+// the evidence is.
 
 /** One protocol of the sealed snapshot: exactly its ten fields. */
 export interface SnapshotProtocol {
@@ -54,6 +67,9 @@ export interface ModelConstants {
   multiple_floor: number;
   multiple_cap: number;
   min_comparables: number;
+  ratio_floor: number;
+  ratio_cap: number;
+  prior_weight: number;
 }
 
 export const MODEL: ModelConstants = {
@@ -67,10 +83,13 @@ export const MODEL: ModelConstants = {
   multiple_floor: 0.05,
   multiple_cap: 1.0,
   min_comparables: 3,
+  ratio_floor: 0.01,
+  ratio_cap: 2.0,
+  prior_weight: 3,
 };
 
 /** The model's version label: the dashboard names it. */
-export const MODEL_VERSION = 'radar-2';
+export const MODEL_VERSION = 'radar-3';
 
 /** How many live-token protocols the dashboard's Live view carries, by market cap. */
 export const LIVE_ROWS = 24;
@@ -153,6 +172,7 @@ export interface MultipleRow {
   category: string;
   multiple: number;
   comparables: number;
+  basis: 'category' | 'blended' | 'global';
 }
 
 /** Everything the dashboard renders, from the snapshot. */
@@ -210,44 +230,60 @@ const round4 = (n: number): number => Math.round(n * 1e4) / 1e4;
 
 /**
  * The category multiples of this snapshot: for every category with at least
- * `min_comparables` token-having protocols, the median of their mcap/TVL,
- * winsorized to [floor, cap]. Returns the table and the global median.
+ * one token-having protocol, the median of their mcap/TVL ratios, winsorized
+ * to [ratio_floor, ratio_cap] first so one outlier cannot set a price. A
+ * category with at least `min_comparables` protocols takes its own median
+ * ("category"); a thinner one blends its median with the global median,
+ * (n * median + prior_weight * global) / (n + prior_weight) ("blended"), so
+ * thin evidence moves the price only part of the way from the market.
+ * Returns the table and the global median.
  */
-export function categoryMultiples(snapshot: Snapshot, model: ModelConstants = MODEL): { byCategory: Map<string, { multiple: number; n: number }>; global: number } {
+export function categoryMultiples(snapshot: Snapshot, model: ModelConstants = MODEL): { byCategory: Map<string, { multiple: number; n: number; basis: 'category' | 'blended' }>; global: number } {
   const perCategory = new Map<string, number[]>();
   const all: number[] = [];
   for (const p of snapshot.protocols) {
     if (p.mcap_usd === null || p.tvl_usd <= 0) continue;
     const ratio = p.mcap_usd / p.tvl_usd;
     if (!Number.isFinite(ratio) || ratio <= 0) continue;
-    all.push(ratio);
+    const w = Math.min(model.ratio_cap, Math.max(model.ratio_floor, ratio));
+    all.push(w);
     const key = p.category ?? 'Other';
     const list = perCategory.get(key);
-    if (list === undefined) perCategory.set(key, [ratio]);
-    else list.push(ratio);
+    if (list === undefined) perCategory.set(key, [w]);
+    else list.push(w);
   }
   all.sort((a, b) => a - b);
   const globalRaw = medianOf(all) ?? 0.2;
   const global = round4(Math.min(model.multiple_cap, Math.max(model.multiple_floor, globalRaw)));
-  const byCategory = new Map<string, { multiple: number; n: number }>();
+  const byCategory = new Map<string, { multiple: number; n: number; basis: 'category' | 'blended' }>();
   for (const [category, ratios] of perCategory) {
-    if (ratios.length < model.min_comparables) continue;
     ratios.sort((a, b) => a - b);
     const med = medianOf(ratios);
     if (med === null) continue;
-    byCategory.set(category, {
-      multiple: round4(Math.min(model.multiple_cap, Math.max(model.multiple_floor, med))),
-      n: ratios.length,
-    });
+    const n = ratios.length;
+    if (n >= model.min_comparables) {
+      byCategory.set(category, {
+        multiple: round4(Math.min(model.multiple_cap, Math.max(model.multiple_floor, med))),
+        n,
+        basis: 'category',
+      });
+    } else {
+      const blended = (n * med + model.prior_weight * global) / (n + model.prior_weight);
+      byCategory.set(category, {
+        multiple: round4(Math.min(model.multiple_cap, Math.max(model.multiple_floor, blended))),
+        n,
+        basis: 'blended',
+      });
+    }
   }
   return { byCategory, global };
 }
 
 /** The multiple one protocol's category gets: its own table entry, else the global median. */
-export function multipleFor(protocol: SnapshotProtocol, table: { byCategory: Map<string, { multiple: number; n: number }>; global: number }): { multiple: number; n: number } {
+export function multipleFor(protocol: SnapshotProtocol, table: { byCategory: Map<string, { multiple: number; n: number; basis: 'category' | 'blended' }>; global: number }): { multiple: number; n: number; basis: 'category' | 'blended' | 'global' } {
   const entry = table.byCategory.get(protocol.category ?? 'Other');
   if (entry !== undefined) return entry;
-  return { multiple: table.global, n: 0 };
+  return { multiple: table.global, n: 0, basis: 'global' };
 }
 
 /** The three multipliers and the implied value one protocol gets under the model. */
@@ -521,7 +557,7 @@ export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): {
   const live = liveRows(snapshot);
   const table = categoryMultiples(snapshot, model);
   const multiples: MultipleRow[] = [...table.byCategory.entries()]
-    .map(([category, v]) => ({ category, multiple: round4(v.multiple), comparables: v.n }))
+    .map(([category, v]) => ({ category, multiple: round4(v.multiple), comparables: v.n, basis: v.basis }))
     .sort((a, b) => b.multiple - a.multiple || (a.category < b.category ? -1 : 1));
   const early = board.filter((r) => !snapshot.watchlist.includes(r.slug)).length;
   const radar: RadarData = {

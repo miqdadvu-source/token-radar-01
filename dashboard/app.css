@@ -93,6 +93,9 @@ tbody tr[data-selected="true"] { background: rgba(232, 185, 62, 0.1); }
 .bar { width: 120px; height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; }
 .bar i { display: block; height: 100%; background: var(--accent); }
 .implied { display: flex; align-items: center; gap: var(--s2); }
+.mult { display: grid; gap: 2px; }
+.basis { color: var(--muted); font-size: 11px; font-family: var(--font-num); white-space: nowrap; }
+.basis.blended { color: var(--accent); }
 .status { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; white-space: nowrap; }
 .status::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .status.live::before { background: var(--positive); }
